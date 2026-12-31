@@ -40,6 +40,9 @@ permissions:
     resource: "git commit*"
     effect: allow
   - action: shell
+    resource: "git push*"
+    effect: ask
+  - action: shell
     resource: "node evals/run.mjs*"
     effect: allow
   - action: subagent

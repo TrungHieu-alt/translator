@@ -4,6 +4,19 @@
   // Project guidance (lives inside .opencode so the project folder stays clean).
   "instructions": [".opencode/instructions/project.md"],
 
+  "commands": {
+    "commit": {
+      "description": "Commit current changes, splitting into multiple logical commits when appropriate",
+      "agent": "architect",
+      "template": "Commit the current repository changes: $ARGUMENTS\n\nRules:\n1. Inspect `git status --short`, `git diff`, `git diff --cached`, untracked files, and recent `git log -5 --oneline` before staging. Do not discard changes, rewrite history, amend, or modify existing commits.\n2. Never stage secrets (`.env*`, `.dev.vars`), credentials, ignored files, `node_modules/`, or build output. If changes include sensitive or clearly unrelated unexpected content, stop and ask the user.\n3. If there are no changes, report a clean working tree and do not create an empty commit.\n4. Prefer one commit. If changes contain clearly independent logical pieces, split them into multiple small coherent commits that each leave the repository consistent. Respect any grouping or message guidance in the arguments.\n5. Stage explicit paths per commit; do not use blind `git add -A` or `git add .`. Do not bypass hooks.\n6. Follow the repository commit-message style from recent log; use clear conventional prefixes when no style is established.\n7. Do not push.\n8. Verify with `git status --short` and `git log` after committing. Report every commit hash, subject, and included files; the working tree must be clean."
+    },
+    "commit:push": {
+      "description": "Commit current changes (splitting when appropriate), then push the current branch",
+      "agent": "architect",
+      "template": "Commit the current repository changes, then push: $ARGUMENTS\n\nCommit phase:\n1. Inspect `git status --short`, `git diff`, `git diff --cached`, untracked files, and recent `git log -5 --oneline` before staging. Do not discard changes, rewrite history, amend, or modify existing commits.\n2. Never stage secrets (`.env*`, `.dev.vars`), credentials, ignored files, `node_modules/`, or build output. If changes include sensitive or clearly unrelated unexpected content, stop and ask the user.\n3. If there are no changes, report a clean working tree and do not push.\n4. Prefer one commit. If changes contain clearly independent logical pieces, split them into multiple small coherent commits that each leave the repository consistent. Respect any grouping or message guidance in the arguments.\n5. Stage explicit paths per commit; do not use blind `git add -A` or `git add .`. Do not bypass hooks.\n6. Follow the repository commit-message style from recent log; use clear conventional prefixes when no style is established.\n7. Verify with `git status --short` and `git log` that every intended change is committed before pushing.\n\nPush phase (only after all commits succeed):\n8. Push the current branch with `git push`. If it has no upstream, use `git push -u origin HEAD` when remote `origin` exists; otherwise stop and report. The repository permission config may require user approval before push; wait for that approval.\n9. Never force-push, bypass hooks or permissions, rewrite history, rebase, or pull unless the user explicitly asks. If push fails, report the error and leave commits intact.\n10. Report every commit hash and subject plus the pushed remote/branch, or the exact failure."
+    }
+  },
+
   "mcp": {
     "servers": {
       "context7": {
