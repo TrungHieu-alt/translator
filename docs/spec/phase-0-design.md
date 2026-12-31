@@ -3,7 +3,7 @@
 ## 1. Thông tin tài liệu
 
 - **Mục đích:** ghi lại nhu cầu, hành vi và thiết kế kỹ thuật của sản phẩm trước khi triển khai.
-- **Trạng thái:** đã được người dùng phê duyệt ở mức thiết kế Phase 0.
+- **Trạng thái:** đã được người dùng phê duyệt ở mức thiết kế Phase 0; đã bổ sung quyết định về context thống nhất và model ứng viên theo yêu cầu mới nhất.
 - **Phạm vi tài liệu:** đây là tài liệu thiết kế duy nhất của Phase 0; chưa phải yêu cầu triển khai code.
 - **Sản phẩm:** Chrome Extension kết nối Cloudflare Worker để hỗ trợ người dùng đọc tài liệu tiếng Anh bằng cách dịch nhanh từ, cụm từ hoặc câu sang tiếng Việt theo ngữ cảnh.
 - **Nguyên tắc ưu tiên:** tốc độ phản hồi, ít làm gián đoạn việc đọc, nghĩa đúng trong ngữ cảnh, dữ liệu tối thiểu và an toàn khi chạy trên trang không tin cậy.
@@ -106,10 +106,11 @@ Mọi ca hợp lệ có kết quả từ 1 giây trở lên đều là **không 
 
 ### F04 — Trích xuất ngữ cảnh có giới hạn
 
-- Với từ/cụm từ: ưu tiên câu chứa selection.
-- Nếu selection trải nhiều phần tử HTML: dùng text của block tổ tiên gần nhất phù hợp, có giới hạn.
-- Với câu: chỉ bổ sung heading hoặc câu liền kề khi cần để hiểu ngữ cảnh; không gửi cả trang.
-- Selection và context phải nằm trong hai trường dữ liệu riêng ở API và prompt.
+- Dùng **cùng một cấu trúc và quy tắc thu thập context cho mọi selection**, không đổi theo `word`, `phrase` hay `sentence`.
+- Context gồm câu chứa selection, tối đa hai câu đứng ngay trước nó **trong cùng paragraph**, page title và heading gần nhất.
+- Tổng phần câu của context tối đa 700 ký tự sau chuẩn hóa; khi cần loại bớt, loại câu ở xa selection nhất trước.
+- Nếu selection trải nhiều phần tử HTML: dùng text của block/paragraph tổ tiên gần nhất phù hợp để xác định câu, có giới hạn; không quét hoặc gửi cả trang.
+- Selection và context phải nằm trong hai trường dữ liệu riêng ở API và prompt. Trong context, câu hiện tại, các câu trước, title và heading cũng được tách thành dữ liệu riêng để validate và render có kiểm soát.
 
 ### F05 — Dịch qua Cloudflare Worker
 
@@ -162,15 +163,15 @@ Mọi ca hợp lệ có kết quả từ 1 giây trở lên đều là **không 
 
 1. Người dùng giữ `Alt` và bôi đen nội dung.
 2. Ở sự kiện thả chuột, content script xác nhận `Alt` còn được giữ và selection không rỗng.
-3. Content script chụp một snapshot gồm text, vị trí selection, mode và context.
+3. Content script chụp một snapshot gồm text, vị trí selection, mode và context thống nhất: câu chứa selection, tối đa hai câu trước trong cùng paragraph, page title và heading gần nhất; phần câu đã được giới hạn 700 ký tự.
 4. Nếu hợp lệ, popup loading xuất hiện cạnh vùng chọn; đồng hồ end-to-end bắt đầu từ thời điểm thả chuột.
 5. Extension kiểm tra tối ưu cache local/in-flight nếu có.
 6. Content script gửi message `translate` tới background service worker.
 7. Background kiểm tra shape của message rồi gửi `POST /translate` tới Worker duy nhất được cấu hình.
 8. Worker kiểm tra method, origin, body size, JSON, text, context và mode.
 9. Worker kiểm tra rate limit và tạo cache key từ toàn bộ dữ liệu ảnh hưởng tới kết quả.
-10. Nếu cache miss, Worker render prompt với selection/context là **dữ liệu không tin cậy**, không phải instruction.
-11. Worker gọi model Workers AI đã cấu hình với output ngắn và giới hạn thời gian.
+10. Nếu cache miss, Worker render prompt với selection, câu context, page title và heading là **dữ liệu không tin cậy**, không phải instruction; từng loại dữ liệu nằm trong data block riêng.
+11. Worker gọi model Workers AI đã cấu hình với thinking tắt, temperature trong khoảng 0–0.2, output ngắn và giới hạn thời gian.
 12. Worker parse và validate JSON theo schema; không đưa raw model output cho extension.
 13. Worker cache kết quả thành công nếu phù hợp và trả response.
 14. Background trả response về đúng content script/request.
@@ -226,14 +227,39 @@ Mọi ca hợp lệ có kết quả từ 1 giây trở lên đều là **không 
 
 Phase đầu tối ưu và nghiệm thu chất lượng cho từ, cụm từ và một câu. Selection nhiều đoạn, list phức tạp hoặc bố cục đặc biệt không có cam kết giữ format dù tổng số từ có thể dưới 50.
 
-### 6.3 Context
+### 6.3 Context thống nhất cho mọi selection
 
-- Với `word` và `phrase`, context mặc định là câu chứa selection.
-- Context bao gồm selection ở vị trí tự nhiên của nó, nhưng selection vẫn được gửi riêng trong trường `text`.
-- Nếu không xác định được câu đáng tin, lấy một phần block gần nhất có giới hạn hoặc dùng `context: null`; không gửi toàn trang để bù đắp.
-- Với `sentence`, có thể dùng heading hoặc câu liền kề giới hạn; nếu không cần thì `context: null`.
-- Whitespace trong context của từ/cụm được chuẩn hóa để giảm token.
-- Không đưa URL, tiêu đề tab, cookie, dữ liệu form hoặc toàn bộ DOM vào request.
+Mọi selection hợp lệ đều dùng cùng cấu trúc context sau, bất kể mode là `word`, `phrase` hay `sentence`:
+
+```json
+{
+  "currentSentence": "Câu chứa selection, hoặc null nếu không xác định được",
+  "previousSentences": [
+    "Câu trước xa hơn, nếu có",
+    "Câu đứng ngay trước, nếu có"
+  ],
+  "pageTitle": "Tiêu đề trang, hoặc null",
+  "nearestHeading": "Heading gần nhất, hoặc null"
+}
+```
+
+Quy tắc thu thập:
+
+- `currentSentence`: câu chứa selection. Context có thể lặp selection ở vị trí tự nhiên của nó, nhưng selection gốc vẫn luôn được gửi riêng trong `text`.
+- `previousSentences`: tối đa hai câu đứng trước `currentSentence`, chỉ lấy trong **cùng paragraph/block văn bản**; không lấy câu từ paragraph trước và không lấy câu phía sau selection. Thứ tự mảng là xa selection → gần selection.
+- `pageTitle`: `document.title` sau khi trim và chuẩn hóa whitespace; `null` nếu không có.
+- `nearestHeading`: text của heading `h1`–`h6` đứng trước gần nhất theo thứ tự tài liệu, sau khi trim và chuẩn hóa whitespace; `null` nếu không xác định được.
+- Nếu selection trải nhiều element, dùng paragraph/block tổ tiên gần nhất phù hợp để xác định ranh giới câu. Nếu vẫn không xác định được câu đáng tin, `currentSentence` là `null` và `previousSentences` là `[]`; vẫn giữ title/heading nếu có, không gửi toàn trang để bù đắp.
+- Whitespace trong các câu context, title và heading được chuẩn hóa để giảm token. Bản selection gốc không bị thay đổi ngoài quy tắc trim đã chốt.
+
+**Giới hạn 700 ký tự cho phần câu:**
+
+- Ngân sách 700 ký tự áp dụng cho tổng `currentSentence` + `previousSentences` sau chuẩn hóa, tính cả một dấu cách nối giữa các câu. `pageTitle` và `nearestHeading` là các trường riêng, không nằm trong ngân sách câu này nhưng vẫn phải có giới hạn độ dài tại API.
+- Nếu vượt 700 ký tự, loại câu ở xa selection nhất trước, sau đó tới câu đứng ngay trước nếu vẫn cần. Không loại `currentSentence` khi vẫn còn câu trước có thể loại.
+- Nếu riêng `currentSentence` vẫn dài hơn 700 ký tự, cắt phần context còn tối đa 700 ký tự quanh vị trí selection tại ranh giới whitespace an toàn. Selection gốc vẫn được gửi đầy đủ trong `text`.
+- Extension thực thi giới hạn trước khi gửi; Worker validate lại và từ chối context vượt giới hạn thay vì âm thầm mở rộng input.
+
+Page title, heading và mọi câu context đều là **dữ liệu trang không tin cậy**, phải nằm trong data blocks riêng ở prompt và không được phép thay đổi instruction/output schema. Không đưa URL, cookie, dữ liệu form hoặc toàn bộ DOM vào request. Title/heading/context không được thêm vào lịch sử plaintext; quy tắc dữ liệu lịch sử tối thiểu ở mục 8 vẫn áp dụng.
 
 ---
 
@@ -289,7 +315,7 @@ Phase đầu tối ưu và nghiệm thu chất lượng cho từ, cụm từ và
 - `note`: ghi chú ngắn nếu có.
 - `mode`: word/phrase/sentence.
 - `createdAt` và `lastUsedAt`: phục vụ sắp xếp và giới hạn 200 mục.
-- `contextHash`: chỉ dùng để nhận diện trùng ngữ cảnh nếu cần; không bắt buộc lưu context plaintext.
+- `contextHash`: hash của structured context đã canonicalize (gồm câu, title và heading) nếu cần nhận diện trùng ngữ cảnh; không lưu context plaintext.
 
 Không lưu full URL, cookie, nội dung toàn trang hay dữ liệu nhạy cảm không cần thiết.
 
@@ -361,8 +387,9 @@ Không lưu full URL, cookie, nội dung toàn trang hay dữ liệu nhạy cả
 
 - Chỉ Worker gọi Workers AI.
 - Prompt quy định rõ JSON output, cách dùng context và cách xử lý dữ liệu không tin cậy.
-- Model ID được cấu hình tại Worker sau khi benchmark; không hard-code vào extension.
-- Prompt version và model là một phần của cache identity.
+- Model ứng viên đầu tiên là `@cf/google/gemma-4-26b-a4b-it`. Đây là điểm bắt đầu để benchmark, **không phải lựa chọn đã được chứng minh** về chất lượng tiếng Việt hoặc tốc độ cho workload này.
+- Model ID và generation settings được cấu hình tại Worker; không hard-code model/credential vào extension. Quyết định giữ hay đổi model dựa trên kết quả chất lượng và độ trễ đo được.
+- Prompt version, model và mọi generation setting có thể làm output thay đổi là một phần của cache identity.
 
 ---
 
@@ -378,7 +405,8 @@ Không lưu full URL, cookie, nội dung toàn trang hay dữ liệu nhạy cả
 | Proxy/API | Cloudflare Worker + TypeScript | Giữ AI binding/credential phía server, validate và bảo vệ endpoint |
 | Local Worker tooling | Wrangler | Chạy và kiểm thử Worker trong phase triển khai |
 | AI | Cloudflare Workers AI | Sinh bản dịch theo ngữ cảnh thông qua Worker |
-| Structured output | Workers AI JSON Mode/JSON Schema nếu model hỗ trợ | Giảm output sai format; Worker vẫn phải validate độc lập |
+| Model ứng viên v0 | `@cf/google/gemma-4-26b-a4b-it` | Model mở hiệu quả theo Cloudflare; là ứng viên benchmark đầu tiên, chưa được xem là đã chứng minh chất lượng tiếng Việt hay SLA |
+| Structured output | Workers AI JSON Mode/JSON Schema | Model ứng viên có schema hỗ trợ `response_format`; Worker vẫn phải validate độc lập |
 | Edge cache | Cloudflare Workers Cache API hoặc giải pháp tương đương sau benchmark | Giảm gọi AI lặp lại; phải hiểu cache không đồng nhất toàn cầu |
 | Unit test | Vitest | Kiểm tra selection, context, schema, storage và Worker pipeline |
 | Worker test | `@cloudflare/vitest-pool-workers` | Kiểm tra endpoint với AI được mock |
@@ -392,8 +420,24 @@ Không lưu full URL, cookie, nội dung toàn trang hay dữ liệu nhạy cả
 - Cloudflare Workers AI JSON Mode: <https://developers.cloudflare.com/workers-ai/features/json-mode/>
 - Cloudflare Workers Cache API: <https://developers.cloudflare.com/workers/runtime-apis/cache/>
 - Cloudflare AI Gateway/Workers AI cho caching, rate limiting và observability nếu được chọn sau: <https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/>
+- Trang model Gemma 4 26B A4B IT: <https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/>
+- Input schema chính thức của model, nguồn xác nhận các generation parameters: <https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-input.json>
 
 Các lựa chọn model, giới hạn và parameter cụ thể phải được kiểm tra lại với tài liệu chính thức ở thời điểm triển khai. Không suy ra khả năng của một model chỉ từ tên model hoặc từ tài liệu của model khác.
+
+### 10.2 Cấu hình model ứng viên v0
+
+Model bắt đầu: `@cf/google/gemma-4-26b-a4b-it`. Cloudflare mô tả đây là model mở hiệu quả và có hỗ trợ reasoning; tuy nhiên, dự án chưa có kết quả đo chất lượng dịch Anh → Việt hoặc tốc độ trên workload thật. Vì vậy model này chỉ là **starting candidate**, không phải cam kết lựa chọn cuối cùng.
+
+| Cấu hình | Quyết định Phase 0 |
+| --- | --- |
+| Thinking/reasoning | Tắt bằng `chat_template_kwargs: { "enable_thinking": false }`. Input schema của model ghi tham số này mặc định là `true`, nên Worker phải chủ động đặt `false`; không suy dùng tham số từ model khác. |
+| Temperature | Bắt đầu ở `0`; nếu benchmark cần so sánh thêm, chỉ nằm trong khoảng `0`–`0.2`. Mỗi lần benchmark/eval phải ghim một giá trị cụ thể và ghi lại giá trị đó. |
+| Output limit | Giữ ngắn theo mode bằng `max_completion_tokens`. Trang schema của model đánh dấu `max_tokens` là deprecated; giá trị token cụ thể được chốt bằng benchmark mà không làm thiếu JSON hoặc nội dung dịch. |
+| Structured output | Dùng `response_format` với JSON Schema khi gọi model nếu tương thích ở môi trường triển khai; Worker vẫn parse/validate output độc lập và không hiển thị raw output khi sai. |
+| Streaming | Không dùng trong Phase đầu, phù hợp non-goal đã chốt. |
+
+Model, prompt version, temperature, thinking setting và output limit đều được ghi vào cấu hình/result metadata cần thiết cho benchmark. Những setting có thể làm output thay đổi phải nằm trong cache identity.
 
 ---
 
@@ -418,7 +462,15 @@ Endpoint chỉ phục vụ readiness; không trả secret hoặc thông tin nh�
 ```json
 {
   "text": "selected English text",
-  "context": "the sentence containing the selection",
+  "context": {
+    "currentSentence": "The sentence containing the selection.",
+    "previousSentences": [
+      "An earlier sentence in the same paragraph.",
+      "The sentence immediately before the current one."
+    ],
+    "pageTitle": "Page title",
+    "nearestHeading": "Nearest preceding heading"
+  },
   "mode": "word"
 }
 ```
@@ -426,9 +478,10 @@ Endpoint chỉ phục vụ readiness; không trả secret hoặc thông tin nh�
 Quy tắc:
 
 - `text`: non-empty string, tối đa 50 từ và chịu thêm giới hạn byte/ký tự phòng abuse.
-- `context`: string có giới hạn hoặc `null`.
+- `context`: object bắt buộc với cùng schema cho mọi mode. `currentSentence`, `pageTitle`, `nearestHeading` là string hoặc `null`; `previousSentences` là mảng tối đa hai string theo thứ tự xa → gần selection.
+- Tổng phần `currentSentence` và `previousSentences` sau chuẩn hóa/nối không vượt quá 700 ký tự. `pageTitle` và `nearestHeading` có giới hạn kỹ thuật riêng; không field nào được phép chứa toàn bộ DOM.
 - `mode`: chỉ `word`, `phrase`, `sentence`.
-- Body không hợp lệ bị từ chối trước khi gọi AI.
+- Body không hợp lệ hoặc context vượt giới hạn bị từ chối trước khi gọi AI.
 - Request ID dùng để chống stale response là state nội bộ của extension; không làm thay đổi cache key dịch.
 
 ### 11.3 Response thành công
@@ -534,17 +587,17 @@ HTTP status phải tương ứng với loại lỗi, ví dụ 400 cho request sa
 | Selection trong input/textarea/contenteditable | Không kích hoạt ở Phase đầu để tránh can thiệp nhập liệu và giảm rủi ro dữ liệu |
 | Selection nằm trong popup extension | Bỏ qua, không tạo vòng lặp dịch |
 | Selection trên nhiều element | Chuẩn hóa text hợp lý; lấy block context giới hạn; không làm hỏng DOM |
-| Không xác định được câu context | Dùng block giới hạn hoặc `context: null`, vẫn dịch selection |
-| Context quá dài | Cắt theo ranh giới an toàn và giới hạn contract; không gửi toàn trang |
+| Không xác định được câu context | `currentSentence: null`, `previousSentences: []`; vẫn gửi title/heading nếu xác định được và vẫn dịch selection, không gửi toàn trang |
+| Phần câu context quá 700 ký tự | Loại câu trước ở xa selection nhất trước; nếu chỉ còn câu hiện tại thì cắt quanh selection tại ranh giới an toàn. Worker validate lại giới hạn |
 | Nội dung chứa code/tên riêng | Bảo toàn phần cần giữ; không biến code thành HTML có thể chạy |
 | Nội dung đã là tiếng Việt | Giữ nguyên, hiển thị note ngắn |
-| Nội dung chứa prompt injection | Chỉ dịch như dữ liệu; Worker vẫn validate schema |
+| Selection, câu context, page title hoặc heading chứa prompt injection | Chỉ xử lý như dữ liệu không tin cậy trong data blocks riêng; không đổi instruction, chỉ dịch phần cần dịch và Worker vẫn validate schema |
 | Mở popup làm selection bị collapse | Không ảnh hưởng vì snapshot đã được chụp trước |
 | Scroll/resize khi popup mở | Đóng popup để tránh sai vị trí; response muộn không tự mở lại |
 | Người dùng chọn nội dung mới khi request cũ đang chạy | Lượt mới thay popup; response cũ bị bỏ qua và không ghi đè/lưu như kết quả hiện tại |
 | Hai lượt giống nhau đồng thời | Có thể dùng chung in-flight request; mỗi UI vẫn kiểm tra request ID riêng |
 | Cache hit cùng từ nhưng khác context | Không được dùng chung nếu context khác vì nghĩa có thể đổi |
-| Model hoặc prompt version thay đổi | Cache cũ không được dùng cho version mới |
+| Model, prompt version hoặc generation settings ảnh hưởng output thay đổi | Cache cũ không được dùng cho cấu hình mới |
 | Response sau 1 giây nhưng trước timeout | Vẫn hiển thị; với nhóm SLA 1–4 từ, đánh dấu không đạt hiệu năng |
 | Response sau khoảng 5 giây | Dừng chờ, hiển thị timeout và nút thử lại |
 | Mất mạng | Hiển thị lỗi kết nối ngắn, không giả vờ có bản dịch offline |
@@ -580,11 +633,12 @@ HTTP status phải tương ứng với loại lỗi, ví dụ 400 cho request sa
 
 - Validate trước khi gọi AI.
 - Prompt ngắn, rõ, output tối thiểu; không yêu cầu IPA, từ loại, ví dụ hoặc giải thích dài.
-- Giới hạn output tokens theo mode.
-- Không gửi context toàn trang.
-- Chọn model bằng benchmark trên chính workload Anh → Việt, không chỉ dựa vào tên model.
-- Dùng structured output nếu model hỗ trợ với chi phí độ trễ chấp nhận được.
-- Cache kết quả thành công với key gồm text, context, mode, model và prompt version.
+- Giới hạn output tokens ngắn theo mode bằng `max_completion_tokens`.
+- Tắt thinking bằng `chat_template_kwargs.enable_thinking: false` và dùng temperature trong khoảng 0–0.2, bắt đầu ở 0.
+- Không gửi context toàn trang; phần câu tối đa 700 ký tự, title/heading tách riêng và có giới hạn.
+- Benchmark `@cf/google/gemma-4-26b-a4b-it` trước trên chính workload Anh → Việt; giữ hay đổi model dựa trên kết quả, không chỉ dựa vào tên model hoặc mô tả “efficient”.
+- Dùng structured output với chi phí độ trễ chấp nhận được; model ứng viên có hỗ trợ `response_format` theo input schema chính thức.
+- Cache kết quả thành công với key gồm text, toàn bộ structured context, mode, model, prompt version và generation settings ảnh hưởng output.
 - Không cache lỗi.
 - Không thêm retry tự động làm vượt deadline một cách vô hạn; retry thủ công là hành vi mặc định khi lỗi.
 - Worker cần deadline nội bộ nhỏ hơn timeout tổng của extension để còn cơ hội trả typed error.
@@ -594,11 +648,11 @@ HTTP status phải tương ứng với loại lỗi, ví dụ 400 cho request sa
 Cache identity tối thiểu gồm:
 
 - `text` sau quy tắc canonicalization thống nhất.
-- `context` sau quy tắc canonicalization thống nhất.
+- Toàn bộ structured `context` sau quy tắc canonicalization thống nhất: `currentSentence`, `previousSentences`, `pageTitle` và `nearestHeading`.
 - `mode`.
 - `model`.
 - `promptVersion`.
-- Mọi tham số khác nếu sau này được thêm và có thể làm output thay đổi.
+- Các generation settings có thể làm output thay đổi, gồm temperature, thinking setting và output limit; mọi tham số mới có cùng tính chất cũng phải được bổ sung.
 
 Request ID, thời gian gửi và thông tin UI không được làm thay đổi cache identity.
 
@@ -635,14 +689,14 @@ Yêu cầu:
 | Mối đe dọa | Biện pháp thiết kế |
 |---|---|
 | AI credential bị lấy từ extension | Extension chỉ gọi project Worker; không bundle token/secret |
-| Prompt injection trong page text | Selection/context là data blocks; system prompt cấm tuân theo instruction trong dữ liệu |
-| XSS qua selection hoặc translation | Render bằng text, không dùng HTML cho dữ liệu động |
+| Prompt injection trong page text | Selection, câu context, page title và heading là các data blocks riêng; system prompt cấm tuân theo instruction trong mọi dữ liệu trang |
+| XSS qua selection, title/heading/context hoặc translation | Render bằng text, không dùng HTML cho dữ liệu động |
 | Request/body quá lớn | Giới hạn tại extension và Worker trước khi xử lý AI |
 | Endpoint bị lạm dụng | Origin allowlist, input limit, rate limit; không xem CORS là authentication |
 | Raw upstream lộ thông tin | Chỉ trả error envelope an toàn |
 | Lịch sử bị đồng bộ/lộ không cần thiết | Chỉ `chrome.storage.local`, dữ liệu tối thiểu, có chức năng xóa |
 | Log chứa nội dung người dùng | Không log text/context/translation mặc định; log metadata cần thiết |
-| Cache trả sai nghĩa sau đổi prompt/model | Model và prompt version nằm trong cache key |
+| Cache trả sai nghĩa sau đổi prompt/model/settings | Model, prompt version, toàn bộ structured context và generation settings ảnh hưởng output nằm trong cache key |
 | Response cũ ghi đè kết quả mới | Request sequence/ID và kiểm tra trạng thái popup |
 | Remote code vi phạm MV3 | Toàn bộ JS được bundle với extension; không remote script/eval |
 
@@ -673,7 +727,8 @@ Phase 0 chỉ định nghĩa chiến lược; chưa tạo test harness hoặc co
 - Đếm từ tại các ranh giới 1, 4, 5, 50 và 51 từ.
 - Phân loại word/phrase/sentence.
 - Không kích hoạt khi thiếu `Alt` hoặc selection rỗng.
-- Context trong một text node, nhiều element và fallback block.
+- Context thống nhất trong một text node, nhiều element và fallback block: câu hiện tại, tối đa hai câu trước trong cùng paragraph, page title và heading trước gần nhất.
+- Ranh giới 700 ký tự: không vượt cap, loại câu xa selection nhất trước, chỉ lấy tối đa hai câu trước, không vượt paragraph và xử lý câu hiện tại đơn lẻ quá dài.
 - Request sequence loại bỏ response cũ.
 - Lịch sử deduplicate, giới hạn 200, xóa và schema version.
 - Mapping error code sang thông báo UI.
@@ -693,10 +748,11 @@ Phase 0 chỉ định nghĩa chiến lược; chưa tạo test harness hoặc co
 ### 16.3 Worker test với AI mock
 
 - `/health`, preflight và origin không được phép.
-- Request hợp lệ cho word/phrase/sentence.
-- Body sai JSON, thiếu field, mode sai, input quá dài.
-- Cache hit/miss và cache key thay đổi theo text/context/mode/model/prompt version.
+- Request hợp lệ cho word/phrase/sentence với cùng structured context schema.
+- Body sai JSON, thiếu field, mode sai, input quá dài, context câu vượt 700 ký tự hoặc title/heading vượt giới hạn.
+- Cache hit/miss và cache key thay đổi theo text/từng field context/mode/model/prompt version/generation settings.
 - Rate limit.
+- AI binding nhận đúng model ứng viên, `enable_thinking: false`, temperature đã ghim và `max_completion_tokens` ngắn theo mode.
 - AI timeout, upstream lỗi, markdown fence, JSON sai schema.
 - Không trả raw model output/upstream error.
 
@@ -704,20 +760,21 @@ Phase 0 chỉ định nghĩa chiến lược; chưa tạo test harness hoặc co
 
 Nhóm case tối thiểu:
 
-- Từ đa nghĩa cần context.
+- Từ đa nghĩa cần context, gồm case cần câu trước, page title hoặc nearest heading để chọn đúng nghĩa.
 - Từ biến thể.
 - Cụm 2–4 từ và collocation.
 - Idiom không được dịch sát nghĩa đen.
 - Câu kỹ thuật.
 - Proper noun, code, số liệu cần giữ.
 - Nội dung đã là tiếng Việt hoặc hỗn hợp.
-- Prompt injection giả system message/JSON.
+- Prompt injection giả system message/JSON trong selection, câu context, page title và heading.
 - Ranh giới độ dài 4/5/50/51 từ.
 - Register trang trọng/thân mật.
 
 Quy tắc dự kiến:
 
 - Mỗi case chạy 3 lần ở cấu hình cố định.
+- Baseline đầu tiên ghi nhận rõ model `@cf/google/gemma-4-26b-a4b-it`, thinking tắt, một temperature cụ thể trong 0–0.2 và output limit theo mode; kết quả baseline là dữ liệu đánh giá ứng viên, không phải bằng chứng model đã đạt yêu cầu.
 - Case đạt khi ít nhất 2/3 lần qua grader.
 - Public pass rate tối thiểu 90%.
 - Hidden pass rate tối thiểu 85%.
@@ -760,6 +817,9 @@ Sản phẩm Phase đầu chỉ được xem là hoàn thành khi:
 | Truy cập lịch sử | Xem ở đâu? | Bấm biểu tượng extension |
 | Phạm vi đọc | Chỉ website HTML hay cả PDF/Google Docs? | Chỉ website HTML trước |
 | Phạm vi quyền | Mọi trang hay whitelist? | Mọi trang HTTP/HTTPS thông thường |
+| Context gửi kèm | Có đổi context theo từ/cụm/câu không? | Không; mọi selection dùng câu chứa selection, tối đa hai câu trước trong cùng paragraph, page title và heading gần nhất; phần câu tối đa 700 ký tự, loại câu xa nhất trước |
+| Model bắt đầu | Model nào được thử trước và đã được xem là đạt chưa? | `@cf/google/gemma-4-26b-a4b-it` là ứng viên đầu tiên; chất lượng tiếng Việt và tốc độ phải benchmark, chưa được xem là đã chứng minh |
+| Generation settings | Có bật thinking và dùng sampling/output dài không? | Tắt thinking bằng `chat_template_kwargs.enable_thinking: false`; temperature 0–0.2, bắt đầu ở 0; giới hạn output ngắn theo mode |
 
 ### 17.2 Câu hỏi sẵn sàng cho tình huống phát sinh
 
@@ -789,8 +849,8 @@ Những câu hỏi này giúp tránh tự mở rộng sản phẩm khi gặp yê
 | Thứ tự đề xuất | Working piece | Owner | Phạm vi chính | Acceptance tóm tắt |
 |---|---|---|---|---|
 | 1 | Health endpoint, request validation và error envelope | worker-dev | `worker/**`, trừ prompt | `/health` sẵn sàng; input sai bị chặn; CORS/rate-limit boundary có test |
-| 2 | Translate pipeline với Workers AI, JSON validation và cache | worker-dev | `worker/**`, trừ prompt | Word/phrase/sentence chạy đầu-cuối với AI mock; cache key đầy đủ; timeout/output sai được xử lý |
-| 3 | `Alt + selection`, mode và context extraction | extension-dev | `extension/**` | Unit/E2E cho kích hoạt, giới hạn 50 từ, context và không can thiệp editable |
+| 2 | Translate pipeline với Workers AI, JSON validation và cache | worker-dev | `worker/**`, trừ prompt | Word/phrase/sentence chạy đầu-cuối với AI mock; đúng model/settings ứng viên; cache key đầy đủ; timeout/output sai được xử lý |
+| 3 | `Alt + selection`, mode và context extraction | extension-dev | `extension/**` | Unit/E2E cho kích hoạt, giới hạn 50 từ, structured context giống nhau cho mọi mode, cap câu 700 ký tự/loại câu xa nhất và không can thiệp editable |
 | 4 | Shadow DOM popup với đủ UI state | extension-dev | `extension/**` | Loading/slow/success/error/retry/copy/dismiss; stale response và XSS được kiểm tra |
 | 5 | Background Worker client và message routing | extension-dev | `extension/**` | Message typed, mọi nhánh có response, network/HTTP error map đúng |
 | 6 | Lịch sử local và UI biểu tượng extension | extension-dev | `extension/**` | Tối đa 200 mục, dedupe, tìm/copy/xóa, service worker restart không làm mất dữ liệu |
@@ -805,11 +865,11 @@ Mỗi task triển khai sau này phải có test, review riêng trên diff và `
 
 | Rủi ro | Ảnh hưởng | Cách kiểm soát |
 |---|---|---|
-| Workers AI/model không đạt 1 giây cho mọi ca ngắn | Không nghiệm thu được SLA | Benchmark sớm trên workload thật; prompt/output ngắn; đổi model bằng quyết định kỹ thuật, không hạ SLA |
+| Model ứng viên Gemma không đạt chất lượng tiếng Việt/JSON hoặc không đạt 1 giây cho mọi ca ngắn | Không nghiệm thu được chất lượng hoặc SLA dù mô tả model là “efficient” | Coi model chỉ là starting candidate; benchmark sớm trên workload thật với thinking tắt, temperature đã ghim và prompt/output ngắn; đổi model bằng quyết định kỹ thuật, không hạ tiêu chí |
 | Mất mạng/Cloudflare lỗi | Không thể có bản dịch mới | Error state rõ ràng, timeout và retry; không tuyên bố offline guarantee |
 | `Alt` xung đột với trang/trình duyệt | Không kích hoạt hoặc gây thao tác phụ | E2E trên môi trường mục tiêu; nếu thực tế cản trở, hỏi người dùng trước khi đổi/cho cấu hình phím |
 | Context sai trên layout phức tạp | Dịch sai nghĩa từ đa nghĩa | Case nhiều element/block, giới hạn fallback, không quét toàn trang |
-| Quyền HTTP/HTTPS rộng | Rủi ro riêng tư và store review | Chỉ chạy logic cần thiết, không thu thập ngoài selection, ghi rõ permission justification |
+| Quyền HTTP/HTTPS rộng | Rủi ro riêng tư và store review | Chỉ chạy logic cần thiết, không thu thập ngoài selection và structured context đã chốt, ghi rõ permission justification |
 | Endpoint công khai bị abuse | Chi phí và rate limit | Input/body limit, CORS allowlist, rate limit; cân nhắc AI Gateway nếu cần |
 | Cache miss theo vùng | Độ trễ không ổn định | Không phụ thuộc cache để đúng chức năng; benchmark cả cold miss và warm hit |
 | Service worker bị terminate | Mất state memory/request phụ | Persist lịch sử, memory chỉ là tối ưu, request sequence ở UI |
@@ -824,11 +884,11 @@ Mỗi task triển khai sau này phải có test, review riêng trên diff và `
 
 Các mục sau được quyết định bằng tài liệu nền tảng, benchmark và kiểm thử khi triển khai:
 
-- Model Workers AI cụ thể.
+- Quyết định cuối cùng giữ `@cf/google/gemma-4-26b-a4b-it` hay đổi model sau benchmark chất lượng tiếng Việt và độ trễ; model ứng viên ban đầu không còn là quyết định mở.
 - Production Worker origin và cách cấu hình extension origin.
 - Giá trị rate limit phù hợp một người dùng và khả năng mở rộng sau này.
 - TTL và cơ chế cache cụ thể.
-- Giới hạn byte/ký tự bổ sung cho text/context ngoài giới hạn 50 từ.
+- Giới hạn byte/ký tự bổ sung cho `text` và giới hạn riêng cho `pageTitle`/`nearestHeading`; không thay đổi giới hạn 50 từ hoặc cap 700 ký tự đã chốt cho phần câu context.
 - Deadline nội bộ chính xác của Worker, miễn phù hợp timeout tổng khoảng 5 giây.
 - Cấu hình output tokens theo mode.
 - Môi trường phần cứng/mạng và bộ dữ liệu cố định cho phép đo SLA.
@@ -844,4 +904,4 @@ Thiết kế Phase đầu tập trung vào một vòng lặp đọc tối giản
 
 **Giữ `Alt` → bôi đen tối đa 50 từ → thả chuột → popup loading ngay → nhận nghĩa/bản dịch theo ngữ cảnh → tiếp tục đọc.**
 
-Cloudflare Worker là ranh giới duy nhất giữa extension và Workers AI. Extension chịu trách nhiệm selection, ngữ cảnh giới hạn, trải nghiệm popup và lịch sử local; Worker chịu trách nhiệm bảo vệ request, cache, prompt, AI và output validation. Yêu cầu dưới 1 giây được kiểm chứng bằng phép đo end-to-end trên từng ca hợp lệ 1–4 từ, đồng thời sản phẩm vẫn có hành vi rõ ràng khi mạng hoặc AI chậm/lỗi.
+Cloudflare Worker là ranh giới duy nhất giữa extension và Workers AI. Extension chịu trách nhiệm selection, ngữ cảnh giới hạn, trải nghiệm popup và lịch sử local; Worker chịu trách nhiệm bảo vệ request, cache, prompt, AI và output validation. Mọi selection dùng cùng structured context với phần câu tối đa 700 ký tự; `@cf/google/gemma-4-26b-a4b-it` là model ứng viên đầu tiên với thinking tắt, temperature 0–0.2 và output ngắn. Chất lượng tiếng Việt và yêu cầu dưới 1 giây đều phải được kiểm chứng bằng benchmark/phép đo end-to-end trên từng ca hợp lệ 1–4 từ, đồng thời sản phẩm vẫn có hành vi rõ ràng khi mạng hoặc AI chậm/lỗi.
