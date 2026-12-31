@@ -1,0 +1,47 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Project guidance (lives inside .opencode so the project folder stays clean).
+  "instructions": [".opencode/instructions/project.md"],
+
+  "mcp": {
+    "servers": {
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "cloudflare-docs": {
+        "type": "remote",
+        "url": "https://docs.mcp.cloudflare.com/mcp"
+      },
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp@latest"]
+      },
+      // Enable when you need to debug the extension (service worker, console, network):
+      // set "disabled": false and reload OpenCode.
+      "chrome-devtools": {
+        "type": "local",
+        "command": ["npx", "-y", "chrome-devtools-mcp@latest"],
+        "disabled": true
+      }
+    }
+  },
+
+  // Shared rules: applied before agent-specific rules, so every agent inherits them.
+  "permissions": [
+    // Secrets are never readable.
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "*.dev.vars", "effect": "deny" },
+    { "action": "read", "resource": "*.dev.vars.example", "effect": "allow" },
+
+    // Deploy / publish / push always require explicit user approval.
+    { "action": "shell", "resource": "wrangler deploy*", "effect": "ask" },
+    { "action": "shell", "resource": "wrangler secret*", "effect": "ask" },
+    { "action": "shell", "resource": "wxt submit*", "effect": "ask" },
+    { "action": "shell", "resource": "npm publish*", "effect": "ask" },
+    { "action": "shell", "resource": "git push*", "effect": "ask" }
+  ]
+}
